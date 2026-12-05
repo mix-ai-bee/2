@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Счётчик денег</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; justify-content: center;
+    background: radial-gradient(120% 90% at 50% 0%, #16224a 0%, #0a0f20 55%, #05070f 100%);
+    color: #eef2ff; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    padding: 18px 14px 30px; align-items: flex-start;
+  }
+  .app { width: 100%; max-width: 430px; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 22px; }
+  .tab {
+    flex: 1; padding: 13px 6px; border-radius: 14px; cursor: pointer;
+    background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.10);
+    color: #a9b4d6; font-size: 15px; font-weight: 600; font-family: inherit;
+    transition: .18s;
+  }
+  .tab:hover { background: rgba(255,255,255,.11); }
+  .tab.active {
+    background: linear-gradient(135deg, #4a7bff, #7b4aff);
+    border-color: transparent; color: #fff;
+    box-shadow: 0 8px 22px rgba(90,110,255,.35);
+  }
+  .cap { text-align: center; font-size: 13px; letter-spacing: .14em; text-transform: uppercase; color: #7f8bb3; }
+  .total {
+    text-align: center; font-size: 46px; font-weight: 800; letter-spacing: -.5px;
+    margin: 4px 0 22px; font-variant-numeric: tabular-nums;
+    text-shadow: 0 0 34px rgba(120,150,255,.35); word-break: break-all;
+  }
+  .total.pulse { animation: pop .28s ease; }
+  @keyframes pop { 0% { transform: scale(1); } 45% { transform: scale(1.07); } 100% { transform: scale(1); } }
+  .row { display: flex; gap: 8px; }
+  #inp {
+    flex: 1; min-width: 0; padding: 15px 16px; font-size: 21px; font-weight: 600;
+    color: #fff; background: rgba(255,255,255,.07);
+    border: 1px solid rgba(255,255,255,.14); border-radius: 15px;
+    outline: none; font-family: inherit; font-variant-numeric: tabular-nums;
+  }
+  #inp::placeholder { color: #66719a; font-weight: 500; }
+  #inp:focus { border-color: #5f80ff; background: rgba(95,128,255,.10); }
+  #inp.shake { animation: sh .3s; border-color: #ff5f7a; }
+  @keyframes sh { 0%,100%{transform:translateX(0)} 25%{transform:translateX(-6px)} 75%{transform:translateX(6px)} }
+  .btn {
+    width: 56px; flex: 0 0 56px; border: none; border-radius: 15px; cursor: pointer;
+    font-size: 27px; font-weight: 700; color: #fff; font-family: inherit; transition: .15s;
+  }
+  .btn:active { transform: scale(.94); }
+  .plus { background: linear-gradient(135deg, #1fc98a, #12a06d); box-shadow: 0 8px 20px rgba(20,180,120,.30); }
+  .minus { background: linear-gradient(135deg, #ff6b7d, #d63a55); box-shadow: 0 8px 20px rgba(220,60,90,.28); }
+  .hint { margin: 12px 2px 18px; font-size: 12.5px; line-height: 1.6; color: #7f8bb3; }
+  .list { display: flex; flex-direction: column; gap: 8px; max-height: 38vh; overflow-y: auto; margin-bottom: 16px; }
+  .item {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 12px 14px; border-radius: 13px;
+    background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.07);
+    font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums;
+  }
+  .item.pos { color: #7ef0bd; }
+  .item.neg { color: #ff9aa8; }
+  .del {
+    background: none; border: none; color: #64709a; font-size: 20px; line-height: 1;
+    cursor: pointer; padding: 2px 6px; font-family: inherit; border-radius: 8px;
+  }
+  .del:hover { color: #ff8095; background: rgba(255,255,255,.07); }
+  .empty { text-align: center; color: #55618a; font-size: 14px; padding: 12px 0; }
+  .reset {
+    display: block; width: 100%; padding: 12px; border-radius: 13px; cursor: pointer;
+    background: none; border: 1px solid rgba(255,255,255,.10);
+    color: #7f8bb3; font-size: 14px; font-family: inherit; font-weight: 600;
+  }
+  .reset:hover { color: #ff9aa8; border-color: rgba(255,120,140,.4); }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="tabs" id="tabs"></div>
+
+  <div class="cap">всего</div>
+  <div class="total" id="total">€0</div>
+
+  <div class="row">
+    <input id="inp" type="text" placeholder="28 или 28с40"
+           autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <button class="btn plus" id="addBtn" title="Добавить">+</button>
+    <button class="btn minus" id="subBtn" title="Вычесть">−</button>
+  </div>
+
+  <div class="hint" id="hint"></div>
+
+  <div class="list" id="list"></div>
+  <button class="reset" id="resetBtn">Сброс</button>
+</div>
+
+<script>
+const CUR = {
+  EUR: { sym: '€', name: 'Евро' },
+  USD: { sym: '$', name: 'Доллар' },
+  RUB: { sym: '₽', name: 'Рубль' }
+};
+
+let state = { cur: 'EUR', data: { EUR: [], USD: [], RUB: [] } };
+
+/* ---------- сохранение ---------- */
+try {
+  const raw = localStorage.getItem('mixMoney');
+  if (raw) {
+    const p = JSON.parse(raw);
+    if (p && p.data) {
+      if (CUR[p.cur]) state.cur = p.cur;
+      for (const k in state.data) {
+        if (Array.isArray(p.data[k])) {
+          state.data[k] = p.data[k].map(x => ({ id: String(x.id), cents: Number(x.cents) || 0 }));
+        }
+      }
+    }
+  }
+} catch (e) { /* без сохранения тоже работает */ }
+
+function save() {
+  try { localStorage.setItem('mixMoney', JSON.stringify(state)); } catch (e) {}
+}
+
+/* ---------- разбор ввода ---------- */
+// "28" -> 2800 ; "28с40" -> 2840 ; "с40" -> 40 ; "28,4" -> 2840
+function parseMoney(raw) {
+  if (raw === null || raw === undefined) return null;
+  let s = String(raw).toLowerCase().trim();
+  if (!s) return null;
+  s = s.replace(/[cсц]/g, '.')      // буква «с» (и ц, и латинская c) — разделитель центов
+       .replace(/,/g, '.')          // запятая тоже
+       .replace(/\s+/g, '')         // пробелы убираем
+       .replace(/[^0-9.]/g, '');    // всё остальное (€, $, ₽, буквы) выбрасываем
+  if (!s || s === '.') return null;
+  if (s[0] === '.') s = '0' + s;
+  const parts = s.split('.');
+  let whole = parseInt(parts[0] || '0', 10);
+  if (isNaN(whole)) whole = 0;
+  let frac = (parts[1] || '').slice(0, 2);
+  frac = (frac + '00').slice(0, 2);
+  const cents = parseInt(frac, 10);
+  return whole * 100 + (isNaN(cents) ? 0 : cents);
+}
+
+/* ---------- показ суммы ---------- */
+function fmt(cents, curKey) {
+  const sym = CUR[curKey].sym;
+  const neg = cents < 0;
+  let c = Math.abs(Math.round(cents));
+  const w = Math.floor(c / 100);
+  const f = c % 100;
+  return (neg ? '−' : '') + sym + w + (f ? '.' + String(f).padStart(2, '0') : '');
+}
+
+function total() {
+  return state.data[state.cur].reduce((sum, x) => sum + x.cents, 0);
+}
+
+/* ---------- отрисовка ---------- */
+const tabsEl = document.getElementById('tabs');
+const totalEl = document.getElementById('total');
+const listEl = document.getElementById('list');
+const inp = document.getElementById('inp');
+const hintEl = document.getElementById('hint');
+const addBtn = document.getElementById('addBtn');
+const subBtn = document.getElementById('subBtn');
+const resetBtn = document.getElementById('resetBtn');
+
+function render() {
+  // вкладки
+  tabsEl.innerHTML = '';
+  for (const key in CUR) {
+    const b = document.createElement('button');
+    b.className = 'tab' + (key === state.cur ? ' active' : '');
+    b.textContent = CUR[key].sym + ' ' + CUR[key].name;
+    b.onclick = () => { state.cur = key; save(); render(); };
+    tabsEl.appendChild(b);
+  }
+
+  // итог
+  totalEl.textContent = fmt(total(), state.cur);
+
+  // подсказка
+  const sym = CUR[state.cur].sym;
+  hintEl.textContent = `${sym}28 — пишешь просто цифры. 28с40 — это ${sym}28.40. с40 — это ${sym}0.40.`;
+
+  // список
+  listEl.innerHTML = '';
+  const items = state.data[state.cur];
+  if (!items.length) {
+    const em = document.createElement('div');
+    em.className = 'empty';
+    em.textContent = 'Пока пусто — впиши сумму и нажми +';
+    listEl.appendChild(em);
+    return;
+  }
+  for (let i = items.length - 1; i >= 0; i--) {
+    const it = items[i];
+    const row = document.createElement('div');
+    row.className = 'item ' + (it.cents < 0 ? 'neg' : 'pos');
+
+    const val = document.createElement('span');
+    val.textContent = (it.cents > 0 ? '+ ' : '') + fmt(it.cents, state.cur);
+
+    const del = document.createElement('button');
+    del.className = 'del';
+    del.textContent = '✕';
+    del.dataset.del = it.id;
+
+    row.appendChild(val);
+    row.appendChild(del);
+    listEl.appendChild(row);
+  }
+}
+
+/* ---------- действия ---------- */
+function pulse() {
+  totalEl.classList.remove('pulse');
+  void totalEl.offsetWidth;
+  totalEl.classList.add('pulse');
+}
+
+function commit(sign) {
+  const cents = parseMoney(inp.value);
+  if (cents === null) {
+    inp.classList.remove('shake');
+    void inp.offsetWidth;
+    inp.classList.add('shake');
+    return false;
+  }
+  state.data[state.cur].push({
+    id: Date.now() + '_' + Math.random().toString(36).slice(2, 8),
+    cents: sign * cents
+  });
+  inp.value = '';
+  inp.classList.remove('shake');
+  save();
+  render();
+  pulse();
+  return true;
+}
+
+addBtn.onclick = () => commit(1);
+subBtn.onclick = () => commit(-1);
+
+inp.addEventListener('keydown', e => {
+  if (e.key === 'Enter') { e.preventDefault(); commit(1); }
+});
+
+listEl.addEventListener('click', e => {
+  const btn = e.target.closest('[data-del]');
+  if (!btn) return;
+  const id = btn.dataset.del;
+  state.data[state.cur] = state.data[state.cur].filter(x => String(x.id) !== id);
+  save();
+  render();
+});
+
+resetBtn.onclick = () => {
+  if (!state.data[state.cur].length) return;
+  if (confirm('Очистить все суммы в этой валюте?')) {
+    state.data[state.cur] = [];
+    save();
+    render();
+  }
+};
+
+render();
+
+/* ---------- автопроверка (не оставляет следов в копилке) ---------- */
+window.mixTest = {
+  _won: false,
+  autoplay() {
+    const snapshot = JSON.stringify(state);
+    const before = total();
+
+    inp.value = '28с40'; const a = commit(1);   // 2840
+    inp.value = '10';    const b = commit(1);   // 1000
+    const after = total();
+
+    this._won =
+      a && b &&
+      (after - before) === 3840 &&
+      parseMoney('28с40') === 2840 &&
+      parseMoney('с40')   === 40   &&
+      parseMoney('28')    === 2800 &&
+      fmt(2840, 'EUR')    === '€28.40' &&
+      fmt(40,   'EUR')    === '€0.40';
+
+    // откат: копилка возвращается к тому, что было до проверки
+    try { state = JSON.parse(snapshot); } catch (e) {}
+    save();
+    render();
+    return this._won;
+  },
+  state() {
+    return { progress: this._won ? 1 : 0, won: !!this._won, lost: false };
+  }
+};
+</script>
+</body>
+</html>
